@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MuseBridge</string>
+    <string name="accessibility_service_label">MuseBridge 无障碍控制服务</string>
+    <string name="accessibility_service_description">允许你授权的远程 AI 助手读取当前界面控件、截图并执行点击/滑动操作。伴侣 App 内置急停锁定与受保护应用整包拦截机制，你可随时通过悬浮球或通知栏一键锁定。</string>
+    <string name="notification_channel_name">MuseBridge 连接服务</string>
+    <string name="notification_channel_description">保持与 MCP 网关的反向连接，并提供急停锁定与断开控制按钮</string>
+</resources>
