@@ -1,5 +1,6 @@
 package com.musebridge.agent.ui
 
+import com.musebridge.agent.protocol.BridgeErrorCodes
 import com.musebridge.agent.protocol.BridgeJson
 import com.musebridge.agent.safety.KeyValueStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.net.URI
 import java.net.URISyntaxException
+import java.util.Locale
 
 /**
  * Validated gateway pairing credentials imported from `gateway/src/cli/pair.ts`.
@@ -243,4 +245,47 @@ fun maskToken(token: String): String {
         return "•".repeat(trimmed.length)
     }
     return "${trimmed.take(4)}••••${trimmed.takeLast(4)}"
+}
+
+/**
+ * Visual classification for audit log outcomes persisted by `RpcDispatcher`.
+ */
+enum class AuditOutcomeKind {
+    SUCCESS,
+    ERROR,
+    NEUTRAL,
+}
+
+/**
+ * Classifies an audit entry outcome so `"ok"`/`"success"` render as success,
+ * all canonical [BridgeErrorCodes] (and common failure keywords) render as error,
+ * and blank or unknown informational states fall back to neutral.
+ */
+fun classifyAuditOutcome(outcome: String): AuditOutcomeKind {
+    val trimmed = outcome.trim()
+    if (trimmed.isEmpty()) {
+        return AuditOutcomeKind.NEUTRAL
+    }
+    val lower = trimmed.lowercase(Locale.ROOT)
+    if (lower == "ok" || lower == "success") {
+        return AuditOutcomeKind.SUCCESS
+    }
+    val upper = trimmed.uppercase(Locale.ROOT)
+    if (upper in BridgeErrorCodes.ALL) {
+        return AuditOutcomeKind.ERROR
+    }
+    if (
+        lower.contains("block") ||
+        lower.contains("error") ||
+        lower.contains("fail") ||
+        lower.contains("abort") ||
+        lower.contains("lock") ||
+        lower.contains("timeout") ||
+        lower.contains("disabled") ||
+        lower.contains("invalid") ||
+        lower.contains("offline")
+    ) {
+        return AuditOutcomeKind.ERROR
+    }
+    return AuditOutcomeKind.NEUTRAL
 }

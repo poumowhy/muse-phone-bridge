@@ -1,11 +1,14 @@
 package com.musebridge.agent
 
+import com.musebridge.agent.protocol.BridgeErrorCodes
 import com.musebridge.agent.safety.KeyValueStore
 import com.musebridge.agent.ui.AppConnectionState
 import com.musebridge.agent.ui.AppStateStore
+import com.musebridge.agent.ui.AuditOutcomeKind
 import com.musebridge.agent.ui.PairingConfig
 import com.musebridge.agent.ui.PairingConfigParser
 import com.musebridge.agent.ui.PairingParseResult
+import com.musebridge.agent.ui.classifyAuditOutcome
 import com.musebridge.agent.ui.maskToken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -174,5 +177,34 @@ class PairingAndAppStateTest {
             PairingConfig("wss://a", "d", "tok").copy(deviceId = "d2").deviceId,
             "d2",
         )
+    }
+
+    @Test
+    fun classifyAuditOutcomeHandlesSuccessAllBridgeErrorCodesAndNeutral() {
+        assertEquals(AuditOutcomeKind.SUCCESS, classifyAuditOutcome("ok"))
+        assertEquals(AuditOutcomeKind.SUCCESS, classifyAuditOutcome("OK"))
+        assertEquals(AuditOutcomeKind.SUCCESS, classifyAuditOutcome(" success "))
+
+        assertEquals(8, BridgeErrorCodes.ALL.size)
+        for (code in BridgeErrorCodes.ALL) {
+            assertEquals(
+                "Expected ERROR for canonical code $code",
+                AuditOutcomeKind.ERROR,
+                classifyAuditOutcome(code),
+            )
+            assertEquals(
+                "Expected ERROR for lowercase code $code",
+                AuditOutcomeKind.ERROR,
+                classifyAuditOutcome(code.lowercase()),
+            )
+        }
+
+        assertEquals(AuditOutcomeKind.ERROR, classifyAuditOutcome("blocked"))
+        assertEquals(AuditOutcomeKind.ERROR, classifyAuditOutcome("failed_to_send"))
+        assertEquals(AuditOutcomeKind.ERROR, classifyAuditOutcome("network error"))
+
+        assertEquals(AuditOutcomeKind.NEUTRAL, classifyAuditOutcome(""))
+        assertEquals(AuditOutcomeKind.NEUTRAL, classifyAuditOutcome("   "))
+        assertEquals(AuditOutcomeKind.NEUTRAL, classifyAuditOutcome("pending"))
     }
 }

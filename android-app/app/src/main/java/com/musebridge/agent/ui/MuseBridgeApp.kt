@@ -1,6 +1,7 @@
 package com.musebridge.agent.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Context
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -93,6 +95,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -364,7 +367,22 @@ private fun ConnectControlTab(
             MuseAccessibilityService.currentInstance.value != null,
         )
         if (!granted) {
-            onMessage("通知权限未授予，前台服务状态可能不会显示")
+            val permanentlyDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                (context as? Activity)?.let { activity ->
+                    !ActivityCompat.shouldShowRequestPermissionRationale(
+                        activity,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    )
+                } == true
+            if (permanentlyDenied) {
+                onMessage("通知权限已被永久拒绝，请在系统设置中手动开启")
+                openNotificationSettings(
+                    context = context,
+                    onError = { onMessage("无法打开通知权限设置") },
+                )
+            } else {
+                onMessage("通知权限未授予，前台服务状态可能不会显示")
+            }
         }
     }
 
@@ -382,6 +400,7 @@ private fun ConnectControlTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -598,17 +617,8 @@ private fun ConnectControlTab(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasRuntimeGrant) {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else {
-                    val appSettingsIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    }
-                    val detailsIntent = Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:${context.packageName}"),
-                    )
-                    openIntentSafely(
+                    openNotificationSettings(
                         context = context,
-                        intent = appSettingsIntent,
-                        fallbackIntent = detailsIntent,
                         onError = { onMessage("无法打开通知权限设置") },
                     )
                 }
@@ -954,6 +964,7 @@ private fun ProtectedAppsTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -1132,6 +1143,7 @@ private fun AuditLogTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -1195,23 +1207,16 @@ private fun AuditLogTab(
                     items = keyedEntries,
                     key = { (idx, entry) -> "$idx-${entry.timestampMs}-${entry.method}" },
                 ) { (_, entry) ->
-                    val normalizedOutcome = entry.outcome.trim().lowercase(Locale.ROOT)
-                    val isErrorOutcome = normalizedOutcome.contains("block") ||
-                        normalizedOutcome.contains("error") ||
-                        normalizedOutcome.contains("fail") ||
-                        normalizedOutcome.contains("abort") ||
-                        normalizedOutcome.contains("lock")
-                    val isOkOutcome = normalizedOutcome == "ok" || normalizedOutcome == "success"
-
-                    val badgeBg = when {
-                        isErrorOutcome -> MaterialTheme.colorScheme.errorContainer
-                        isOkOutcome -> SuccessContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    val outcomeKind = classifyAuditOutcome(entry.outcome)
+                    val badgeBg = when (outcomeKind) {
+                        AuditOutcomeKind.ERROR -> MaterialTheme.colorScheme.errorContainer
+                        AuditOutcomeKind.SUCCESS -> SuccessContainer
+                        AuditOutcomeKind.NEUTRAL -> MaterialTheme.colorScheme.surfaceVariant
                     }
-                    val badgeFg = when {
-                        isErrorOutcome -> MaterialTheme.colorScheme.error
-                        isOkOutcome -> SuccessTint
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    val badgeFg = when (outcomeKind) {
+                        AuditOutcomeKind.ERROR -> MaterialTheme.colorScheme.error
+                        AuditOutcomeKind.SUCCESS -> SuccessTint
+                        AuditOutcomeKind.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
 
                     val timestampText = remember(entry.timestampMs, timeFormatter) {
@@ -1410,6 +1415,25 @@ private fun disconnectFromGateway(
         container.webSocketClient.disconnect()
         onMessage("已断开连接")
     }
+}
+
+private fun openNotificationSettings(
+    context: Context,
+    onError: () -> Unit,
+) {
+    val appSettingsIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+    val detailsIntent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.parse("package:${context.packageName}"),
+    )
+    openIntentSafely(
+        context = context,
+        intent = appSettingsIntent,
+        fallbackIntent = detailsIntent,
+        onError = onError,
+    )
 }
 
 private fun openIntentSafely(
