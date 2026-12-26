@@ -81,7 +81,7 @@
 
 ## 5. 系统详细设计（Detailed Design）
 
-### 5.1 仓库与目录规划（获批后初始化于 `C:\Users\Administrator\.gemini\antigravity\scratch\muse-phone-bridge`）
+### 5.1 仓库与目录规划（已安排于 `D:\workbuddy_project\反重力\muse-phone-bridge`）
 
 ```text
 muse-phone-bridge/
