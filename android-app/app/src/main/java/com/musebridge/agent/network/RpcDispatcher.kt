@@ -951,12 +951,17 @@ class RpcDispatcher(
  */
 class AndroidPhoneEnvironment(
     context: Context,
-    override val deviceId: String,
+    deviceId: String,
     private val lockStore: LockStateStore? = null,
     private val safetyPolicy: SafetyPolicyManager? = null,
+    private val deviceIdProvider: (() -> String)? = null,
 ) : PhoneEnvironment {
     private val appContext: Context = context.applicationContext
     private val packageManager: PackageManager = appContext.packageManager
+    private val staticDeviceId: String = deviceId
+
+    override val deviceId: String
+        get() = deviceIdProvider?.invoke() ?: staticDeviceId
 
     override val model: String
         get() = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"

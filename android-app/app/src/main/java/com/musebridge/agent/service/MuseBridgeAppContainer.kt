@@ -14,6 +14,8 @@ import com.musebridge.agent.safety.KeyValueStore
 import com.musebridge.agent.safety.LockStateStore
 import com.musebridge.agent.safety.SafetyPolicyManager
 import com.musebridge.agent.safety.SharedPreferencesKeyValueStore
+import com.musebridge.agent.ui.AppStateStore
+import com.musebridge.agent.ui.PairingConfig
 import java.time.Instant
 import java.util.UUID
 
@@ -36,13 +38,23 @@ class MuseBridgeAppContainer private constructor(context: Context) {
     val safetyPolicy: SafetyPolicyManager = SafetyPolicyManager(keyValueStore, lockStore)
     val auditLog: AuditLogStore = AuditLogStore(keyValueStore)
 
-    val deviceId: String = loadOrCreateDeviceId()
+    @Volatile
+    private var _deviceId: String = loadOrCreateDeviceId()
+
+    val deviceId: String
+        get() = _deviceId
+
+    val appStateStore: AppStateStore = AppStateStore(
+        store = keyValueStore,
+        deviceIdKey = KEY_DEVICE_ID,
+    )
 
     val phoneEnvironment: AndroidPhoneEnvironment = AndroidPhoneEnvironment(
         context = appContext,
-        deviceId = deviceId,
+        deviceId = _deviceId,
         lockStore = lockStore,
         safetyPolicy = safetyPolicy,
+        deviceIdProvider = { _deviceId },
     )
 
     val workflowRunner: WorkflowRunner = WorkflowRunner(
@@ -105,6 +117,25 @@ class MuseBridgeAppContainer private constructor(context: Context) {
             triggerEmergencyLock()
             true
         }
+    }
+
+    fun updateDeviceId(newDeviceId: String): Boolean {
+        val normalized = newDeviceId.trim()
+        if (normalized.isEmpty()) {
+            return false
+        }
+        keyValueStore.putString(KEY_DEVICE_ID, normalized)
+        _deviceId = normalized
+        appStateStore.refreshFromStore()
+        return true
+    }
+
+    fun applyPairingConfig(config: PairingConfig) {
+        val normalizedId = config.deviceId.trim()
+        if (normalizedId.isNotEmpty()) {
+            _deviceId = normalizedId
+        }
+        appStateStore.saveConfig(config)
     }
 
     private fun loadOrCreateDeviceId(): String {
