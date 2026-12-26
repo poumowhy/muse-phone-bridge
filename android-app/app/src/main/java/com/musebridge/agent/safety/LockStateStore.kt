@@ -13,6 +13,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 interface KeyValueStore {
     fun getBoolean(key: String, defaultValue: Boolean): Boolean
     fun putBoolean(key: String, value: Boolean)
+    fun putBooleanSync(key: String, value: Boolean): Boolean {
+        putBoolean(key, value)
+        return true
+    }
     fun getString(key: String, defaultValue: String?): String?
     fun putString(key: String, value: String?)
     fun getStringSet(key: String, defaultValue: Set<String>?): Set<String>?
@@ -36,6 +40,9 @@ class SharedPreferencesKeyValueStore(
     override fun putBoolean(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()
     }
+
+    override fun putBooleanSync(key: String, value: Boolean): Boolean =
+        prefs.edit().putBoolean(key, value).commit()
 
     override fun getString(key: String, defaultValue: String?): String? =
         prefs.getString(key, defaultValue)
@@ -84,7 +91,8 @@ class LockStateStore(
     fun triggerEmergencyLock() {
         synchronized(lock) {
             isAborted.set(true)
-            store.putBoolean(KEY_LOCKED_BY_USER, true)
+            // Synchronous commit ensures lock state survives immediate process death/crash.
+            store.putBooleanSync(KEY_LOCKED_BY_USER, true)
             _isLockedFlow.value = true
         }
     }

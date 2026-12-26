@@ -20,12 +20,19 @@ class SafetyPolicyManagerTest {
         private val booleans = mutableMapOf<String, Boolean>()
         private val strings = mutableMapOf<String, String>()
         private val stringSets = mutableMapOf<String, Set<String>>()
+        val syncCommits = mutableListOf<Pair<String, Boolean>>()
 
         override fun getBoolean(key: String, defaultValue: Boolean): Boolean =
             booleans[key] ?: defaultValue
 
         override fun putBoolean(key: String, value: Boolean) {
             booleans[key] = value
+        }
+
+        override fun putBooleanSync(key: String, value: Boolean): Boolean {
+            booleans[key] = value
+            syncCommits.add(key to value)
+            return true
         }
 
         override fun getString(key: String, defaultValue: String?): String? =
@@ -66,6 +73,10 @@ class SafetyPolicyManagerTest {
         assertTrue(initial.isLocked())
         assertTrue(initial.isLockedFlow.value)
         assertTrue(initial.isAborted.get())
+        assertEquals(
+            listOf(LockStateStore.KEY_LOCKED_BY_USER to true),
+            store.syncCommits,
+        )
 
         val afterRestart = LockStateStore(store)
         assertTrue(afterRestart.isLocked())
@@ -88,6 +99,37 @@ class SafetyPolicyManagerTest {
         assertFalse(afterUnlockRestart.isLocked())
         assertFalse(afterUnlockRestart.isLockedFlow.value)
         assertFalse(afterUnlockRestart.isAborted.get())
+        assertEquals(
+            listOf(LockStateStore.KEY_LOCKED_BY_USER to true),
+            store.syncCommits,
+        )
+    }
+
+    @Test
+    fun sharedLockStoreImmediatelyBlocksPolicyWithoutSplitBrain() {
+        val store = InMemoryKeyValueStore()
+        val lockStore = LockStateStore(store)
+        val policy = SafetyPolicyManager(store, lockStore)
+        val visible = listOf("com.example.music")
+
+        assertEquals(
+            SafetyVerdict.Allowed,
+            policy.evaluateWindows(visible, GuardedAction.READ_UI),
+        )
+
+        lockStore.triggerEmergencyLock()
+        val lockedVerdict = policy.evaluateWindows(visible, GuardedAction.READ_UI)
+        assertTrue(lockedVerdict is SafetyVerdict.Blocked)
+        assertEquals(
+            BridgeErrorCodes.LOCKED_BY_USER,
+            (lockedVerdict as SafetyVerdict.Blocked).code,
+        )
+
+        lockStore.unlockByUser()
+        assertEquals(
+            SafetyVerdict.Allowed,
+            policy.evaluateWindows(visible, GuardedAction.READ_UI),
+        )
     }
 
     @Test
@@ -148,7 +190,8 @@ class SafetyPolicyManagerTest {
     @Test
     fun launchAppBlocksProtectedTargetEvenWhenVisibleWindowIsUnprotected() {
         val store = InMemoryKeyValueStore()
-        val policy = SafetyPolicyManager(store)
+        val lockStore = LockStateStore(store)
+        val policy = SafetyPolicyManager(store, lockStore)
         val visible = listOf("com.example.launcher")
 
         val blockedTarget = policy.evaluateWindows(
@@ -175,7 +218,8 @@ class SafetyPolicyManagerTest {
     @Test
     fun selfPackageCannotBeRemovedWhileEditableDefaultsCanBeToggledAndPersisted() {
         val store = InMemoryKeyValueStore()
-        val policy = SafetyPolicyManager(store)
+        val lockStore = LockStateStore(store)
+        val policy = SafetyPolicyManager(store, lockStore)
 
         assertTrue(DefaultProtectedPackages.SELF_PACKAGE in policy.getProtectedPackages())
         assertTrue("com.android.settings" in policy.getProtectedPackages())
@@ -190,7 +234,7 @@ class SafetyPolicyManagerTest {
         assertFalse("com.android.settings" in policy.getProtectedPackages())
         assertFalse("com.android.settings" in policy.protectedPackagesFlow.value)
 
-        val reloaded = SafetyPolicyManager(store)
+        val reloaded = SafetyPolicyManager(store, LockStateStore(store))
         assertFalse("com.android.settings" in reloaded.getProtectedPackages())
         assertTrue(DefaultProtectedPackages.SELF_PACKAGE in reloaded.getProtectedPackages())
         assertTrue("com.eg.android.AlipayGphone" in reloaded.getProtectedPackages())
@@ -200,7 +244,7 @@ class SafetyPolicyManagerTest {
         )
 
         assertTrue(reloaded.setPackageProtected("com.android.settings", true))
-        val reenabled = SafetyPolicyManager(store)
+        val reenabled = SafetyPolicyManager(store, LockStateStore(store))
         assertTrue("com.android.settings" in reenabled.getProtectedPackages())
         val blocked = reenabled.evaluateWindows(listOf("com.android.settings"), GuardedAction.READ_UI)
         assertTrue(blocked is SafetyVerdict.Blocked)
@@ -228,7 +272,7 @@ class SafetyPolicyManagerTest {
 
         val store = InMemoryKeyValueStore()
         store.putStringSet(SafetyPolicyManager.KEY_PROTECTED_PACKAGES, emptySet())
-        val policy = SafetyPolicyManager(store)
+        val policy = SafetyPolicyManager(store, LockStateStore(store))
 
         assertEquals(setOf(DefaultProtectedPackages.SELF_PACKAGE), policy.getProtectedPackages())
         val verdict = policy.evaluateWindows(

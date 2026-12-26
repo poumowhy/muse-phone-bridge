@@ -77,12 +77,15 @@ sealed class SafetyVerdict {
 /**
  * Fail-closed multi-window safety policy combining [LockStateStore] and protected packages.
  *
+ * Callers must inject the shared [LockStateStore] instance so emergency lock transitions
+ * take effect immediately without a split-brain cache.
+ *
  * If ANY visible window belongs to a protected package (including split-screen, PiP,
  * or floating overlays), all inspection, screenshot, input, and launch actions are blocked.
  */
 class SafetyPolicyManager(
     private val store: KeyValueStore,
-    private val lockStore: LockStateStore = LockStateStore(store),
+    private val lockStore: LockStateStore,
 ) {
     private val lock = Any()
     private val _protectedPackagesFlow = MutableStateFlow(loadProtectedPackages())
