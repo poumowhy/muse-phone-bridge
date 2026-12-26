@@ -70,15 +70,21 @@ class GatewayWebSocketClient(
         val normalizedToken = deviceToken.trim()
 
         if (!normalizedUrl.startsWith("wss://") && !normalizedUrl.startsWith("ws://")) {
-            _connectionState.value = ConnectionState.Error("WebSocket URL must start with wss:// or ws://")
+            synchronized(lock) {
+                _connectionState.value = ConnectionState.Error("WebSocket URL must start with wss:// or ws://")
+            }
             return
         }
         if (normalizedId.isEmpty()) {
-            _connectionState.value = ConnectionState.Error("deviceId is required")
+            synchronized(lock) {
+                _connectionState.value = ConnectionState.Error("deviceId is required")
+            }
             return
         }
         if (normalizedToken.isEmpty()) {
-            _connectionState.value = ConnectionState.Error("deviceToken is required")
+            synchronized(lock) {
+                _connectionState.value = ConnectionState.Error("deviceToken is required")
+            }
             return
         }
 
@@ -114,11 +120,11 @@ class GatewayWebSocketClient(
             reconnectJob = null
             socketToClose = activeSocket
             activeSocket = null
+            _connectionState.value = ConnectionState.Disconnected
         }
 
         jobToCancel?.cancel()
         socketToClose?.close(CLOSE_NORMAL, "Disconnected by user")
-        _connectionState.value = ConnectionState.Disconnected
     }
 
     /**
@@ -143,7 +149,17 @@ class GatewayWebSocketClient(
     }
 
     private fun openSocket(generation: Long, endpoint: EndpointConfig) {
-        _connectionState.value = ConnectionState.Connecting
+        val canOpen = synchronized(lock) {
+            if (connectionGeneration != generation || !shouldReconnect) {
+                false
+            } else {
+                _connectionState.value = ConnectionState.Connecting
+                true
+            }
+        }
+        if (!canOpen) {
+            return
+        }
 
         val request = try {
             Request.Builder()
@@ -156,9 +172,9 @@ class GatewayWebSocketClient(
             synchronized(lock) {
                 if (connectionGeneration == generation) {
                     shouldReconnect = false
+                    _connectionState.value = ConnectionState.Error(err.message ?: "Invalid WebSocket URL")
                 }
             }
-            _connectionState.value = ConnectionState.Error(err.message ?: "Invalid WebSocket URL")
             return
         }
 
@@ -170,6 +186,7 @@ class GatewayWebSocketClient(
                     } else {
                         activeSocket = webSocket
                         reconnectAttempt = 0
+                        _connectionState.value = ConnectionState.Connected
                         true
                     }
                 }
@@ -177,7 +194,6 @@ class GatewayWebSocketClient(
                     webSocket.close(CLOSE_NORMAL, "Superseded")
                     return
                 }
-                _connectionState.value = ConnectionState.Connected
                 sendDeviceState()
             }
 
@@ -221,26 +237,26 @@ class GatewayWebSocketClient(
                         return
                     }
                     activeSocket = null
+                    _connectionState.value = ConnectionState.Disconnected
                     shouldReconnect
                 }
-                _connectionState.value = ConnectionState.Disconnected
                 if (shouldRetry) {
                     scheduleReconnect(generation)
                 }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                val message = t.message?.takeIf { it.isNotBlank() }
+                    ?: response?.message?.takeIf { it.isNotBlank() }
+                    ?: "WebSocket connection failed"
                 val shouldRetry = synchronized(lock) {
                     if (connectionGeneration != generation) {
                         return
                     }
                     activeSocket = null
+                    _connectionState.value = ConnectionState.Error(message)
                     shouldReconnect
                 }
-                val message = t.message?.takeIf { it.isNotBlank() }
-                    ?: response?.message?.takeIf { it.isNotBlank() }
-                    ?: "WebSocket connection failed"
-                _connectionState.value = ConnectionState.Error(message)
                 if (shouldRetry) {
                     scheduleReconnect(generation)
                 }

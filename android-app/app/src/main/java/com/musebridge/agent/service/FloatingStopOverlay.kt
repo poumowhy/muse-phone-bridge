@@ -62,6 +62,7 @@ class FloatingStopOverlay(
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT,
             ).apply {
+                title = WINDOW_TITLE
                 gravity = Gravity.TOP or Gravity.END
                 x = dpToPx(16)
                 y = dpToPx(120)
@@ -211,6 +212,7 @@ class FloatingStopOverlay(
     }
 
     companion object {
+        const val WINDOW_TITLE = "MuseBridgeStopPill"
         private val COLOR_ACTIVE = Color.rgb(198, 40, 40)
         private val COLOR_IDLE = Color.rgb(239, 108, 0)
         private val COLOR_LOCKED = Color.rgb(30, 142, 62)

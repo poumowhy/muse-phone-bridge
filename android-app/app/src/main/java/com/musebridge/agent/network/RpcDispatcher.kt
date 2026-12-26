@@ -87,6 +87,11 @@ interface PhoneEnvironment {
  */
 class EnvironmentWorkflowStepExecutor(
     private val env: PhoneEnvironment,
+    private val lockStore: LockStateStore,
+    private val safetyPolicy: SafetyPolicyManager,
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val delayFn: suspend (Long) -> Unit = { delay(it) },
+    private val pollIntervalMs: Long = DEFAULT_WAIT_POLL_INTERVAL_MS,
 ) : WorkflowStepExecutor {
     override fun visibleAppPackages(): List<String> = env.visibleAppPackages()
 
@@ -115,15 +120,72 @@ class EnvironmentWorkflowStepExecutor(
     }
 
     override suspend fun waitForText(text: String, timeoutMs: Long): StepExecutionResult {
-        val found = env.waitForText(text, timeoutMs)
-        return if (found) {
-            StepExecutionResult(ok = true, message = "Found text")
-        } else {
-            StepExecutionResult(
+        val needle = text.trim()
+        if (needle.isEmpty()) {
+            return StepExecutionResult(
                 ok = false,
-                message = "Timed out after ${timeoutMs}ms waiting for text",
-                errorCode = BridgeErrorCodes.TIMEOUT,
+                message = "wait_for_text requires non-blank text",
+                errorCode = BridgeErrorCodes.INVALID_PARAMS,
             )
+        }
+        val deadlineMs = clockMs() + timeoutMs.coerceAtLeast(0L)
+        while (true) {
+            if (lockStore.isLocked()) {
+                return StepExecutionResult(
+                    ok = false,
+                    message = "Emergency lock is active. Stopped waiting for text.",
+                    errorCode = BridgeErrorCodes.LOCKED_BY_USER,
+                )
+            }
+            if (lockStore.isAborted.get()) {
+                return StepExecutionResult(
+                    ok = false,
+                    message = "Workflow aborted by user while waiting for text.",
+                    errorCode = BridgeErrorCodes.ABORTED_BY_USER,
+                )
+            }
+            val visiblePackages = try {
+                env.visibleAppPackages().map { it.trim() }.filter { it.isNotEmpty() }
+            } catch (ignored: RuntimeException) {
+                emptyList()
+            }
+            if (visiblePackages.isEmpty()) {
+                return StepExecutionResult(
+                    ok = false,
+                    message = "Unable to verify visible windows; failing closed while waiting for text.",
+                    errorCode = BridgeErrorCodes.PROTECTED_PACKAGE,
+                )
+            }
+            val verdict = safetyPolicy.evaluateWindows(visiblePackages, GuardedAction.READ_UI)
+            if (verdict is SafetyVerdict.Blocked) {
+                return StepExecutionResult(
+                    ok = false,
+                    message = verdict.reason,
+                    errorCode = verdict.code,
+                )
+            }
+
+            val nodes = env.getUiTree(
+                maxDepth = UiTreeExtractor.DEFAULT_MAX_DEPTH,
+                maxNodes = UiTreeExtractor.DEFAULT_MAX_NODES,
+                onlyInteractiveOrText = true,
+            )
+            val found = nodes.any { node ->
+                node.text?.contains(needle, ignoreCase = true) == true ||
+                    node.desc?.contains(needle, ignoreCase = true) == true
+            }
+            if (found) {
+                return StepExecutionResult(ok = true, message = "Found text")
+            }
+            val remainingMs = deadlineMs - clockMs()
+            if (remainingMs <= 0L) {
+                return StepExecutionResult(
+                    ok = false,
+                    message = "Timed out after ${timeoutMs}ms waiting for text",
+                    errorCode = BridgeErrorCodes.TIMEOUT,
+                )
+            }
+            delayFn(minOf(pollIntervalMs, remainingMs))
         }
     }
 
@@ -200,6 +262,10 @@ class EnvironmentWorkflowStepExecutor(
                 errorCode = BridgeErrorCodes.INTERNAL,
             )
         }
+    }
+
+    companion object {
+        const val DEFAULT_WAIT_POLL_INTERVAL_MS = 200L
     }
 }
 
@@ -424,6 +490,8 @@ class RpcDispatcher(
                 err.message ?: "Screenshot exceeded base64 limit",
             )
         }
+        // Re-check lock, accessibility, and visible windows after async capture/throttle delay.
+        guardWindowAction(request.id, GuardedAction.SCREENSHOT)?.let { return it }
         return RpcResponse.success(
             request.id,
             BridgeJson.encodeToJsonElement(ScreenshotResult.serializer(), captured),
@@ -884,6 +952,8 @@ class RpcDispatcher(
 class AndroidPhoneEnvironment(
     context: Context,
     override val deviceId: String,
+    private val lockStore: LockStateStore? = null,
+    private val safetyPolicy: SafetyPolicyManager? = null,
 ) : PhoneEnvironment {
     private val appContext: Context = context.applicationContext
     private val packageManager: PackageManager = appContext.packageManager
@@ -1096,6 +1166,16 @@ class AndroidPhoneEnvironment(
         }
         val deadlineMs = System.nanoTime() / 1_000_000L + timeoutMs.coerceAtLeast(0L)
         while (true) {
+            if (lockStore != null && (lockStore.isLocked() || lockStore.isAborted.get())) {
+                return false
+            }
+            val visible = visibleAppPackages().map { it.trim() }.filter { it.isNotEmpty() }
+            if (visible.isEmpty()) {
+                return false
+            }
+            if (safetyPolicy != null && safetyPolicy.evaluateWindows(visible, GuardedAction.READ_UI) is SafetyVerdict.Blocked) {
+                return false
+            }
             val nodes = getUiTree(
                 maxDepth = UiTreeExtractor.DEFAULT_MAX_DEPTH,
                 maxNodes = UiTreeExtractor.DEFAULT_MAX_NODES,

@@ -3,12 +3,14 @@ package com.musebridge.agent
 import com.musebridge.agent.accessibility.ScreenshotResult
 import com.musebridge.agent.accessibility.TapElementResult
 import com.musebridge.agent.network.AppInfoDto
+import com.musebridge.agent.network.EnvironmentWorkflowStepExecutor
 import com.musebridge.agent.network.GatewayWebSocketClient
 import com.musebridge.agent.network.PhoneEnvironment
 import com.musebridge.agent.network.RpcDispatcher
 import com.musebridge.agent.network.StepExecutionResult
 import com.musebridge.agent.network.WorkflowRunner
 import com.musebridge.agent.network.WorkflowStepExecutor
+import com.musebridge.agent.service.FloatingStopOverlay
 import com.musebridge.agent.protocol.BridgeErrorCodes
 import com.musebridge.agent.protocol.BridgeJson
 import com.musebridge.agent.protocol.DeviceStatusPayload
@@ -23,6 +25,7 @@ import com.musebridge.agent.safety.LockStateStore
 import com.musebridge.agent.safety.SafetyPolicyManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
@@ -150,6 +153,8 @@ class WorkflowAndDispatcherTest {
         var size: Pair<Int, Int> = 1080 to 2400,
     ) : PhoneEnvironment {
         val calledMethods = mutableListOf<String>()
+        var onCaptureScreenshot: (suspend () -> Unit)? = null
+        var onGetUiTree: (() -> List<UiNodeDto>)? = null
 
         override fun isAccessibilityEnabled(): Boolean = accessibilityEnabled
         override fun visibleAppPackages(): List<String> = visiblePackages
@@ -179,7 +184,7 @@ class WorkflowAndDispatcherTest {
             onlyInteractiveOrText: Boolean,
         ): List<UiNodeDto> {
             calledMethods.add("getUiTree")
-            return listOf(
+            return onGetUiTree?.invoke() ?: listOf(
                 UiNodeDto(
                     nodeId = "n0",
                     text = "Play",
@@ -192,6 +197,7 @@ class WorkflowAndDispatcherTest {
 
         override suspend fun captureScreenshot(maxWidth: Int, quality: Int): ScreenshotResult {
             calledMethods.add("captureScreenshot")
+            onCaptureScreenshot?.invoke()
             return ScreenshotResult(
                 mimeType = "image/jpeg",
                 data = "AAAA",
@@ -597,7 +603,121 @@ class WorkflowAndDispatcherTest {
     }
 
     @Test
+    fun screenshotRejectsWhenLockedOrProtectedOrEmptyWindowAppearsDuringCapture() = runTest {
+        val env = FakePhoneEnvironment()
+        val (lockStore, audit, pair) = createFixture(backgroundScope, env = env)
+        val dispatcher = pair.second
+
+        env.onCaptureScreenshot = {
+            lockStore.triggerEmergencyLock()
+        }
+        val lockedRes = dispatcher.dispatch(RpcRequest("s-lock", "screenshot"))
+        assertFalse(lockedRes.ok)
+        assertNull(lockedRes.result)
+        assertEquals(BridgeErrorCodes.LOCKED_BY_USER, lockedRes.error?.code)
+
+        lockStore.unlockByUser()
+        env.visiblePackages = listOf("com.example.music")
+        env.onCaptureScreenshot = {
+            env.visiblePackages = listOf("com.example.music", "com.eg.android.AlipayGphone")
+        }
+        val protectedRes = dispatcher.dispatch(RpcRequest("s-prot", "screenshot"))
+        assertFalse(protectedRes.ok)
+        assertNull(protectedRes.result)
+        assertEquals(BridgeErrorCodes.PROTECTED_PACKAGE, protectedRes.error?.code)
+
+        env.visiblePackages = listOf("com.example.music")
+        env.onCaptureScreenshot = {
+            env.visiblePackages = emptyList()
+        }
+        val emptyRes = dispatcher.dispatch(RpcRequest("s-empty", "screenshot"))
+        assertFalse(emptyRes.ok)
+        assertNull(emptyRes.result)
+        assertEquals(BridgeErrorCodes.PROTECTED_PACKAGE, emptyRes.error?.code)
+
+        val outcomes = audit.list().map { it.outcome }
+        assertEquals(
+            listOf(
+                BridgeErrorCodes.LOCKED_BY_USER,
+                BridgeErrorCodes.PROTECTED_PACKAGE,
+                BridgeErrorCodes.PROTECTED_PACKAGE,
+            ),
+            outcomes,
+        )
+    }
+
+    @Test
+    fun waitForTextStopsImmediatelyWhenProtectedAppAppearsOrLockEngagesMidPoll() = runTest {
+        val store = InMemoryKeyValueStore()
+        val lockStore = LockStateStore(store)
+        val policy = SafetyPolicyManager(store, lockStore)
+
+        // Case 1: protected app appears before second poll
+        val protectedEnv = FakePhoneEnvironment(visiblePackages = listOf("com.example.music"))
+        var protectedPollCount = 0
+        protectedEnv.onGetUiTree = {
+            protectedPollCount++
+            protectedEnv.visiblePackages = listOf("com.tencent.mm")
+            emptyList()
+        }
+        val protectedExec = EnvironmentWorkflowStepExecutor(
+            env = protectedEnv,
+            lockStore = lockStore,
+            safetyPolicy = policy,
+            clockMs = { testScheduler.currentTime },
+            delayFn = { delay(it) },
+            pollIntervalMs = 200L,
+        )
+        val protectedRunner = WorkflowRunner(lockStore, policy, protectedExec, backgroundScope)
+        val wfProt = protectedRunner.startWorkflow(
+            steps = listOf(
+                WorkflowStep.WaitForText(text = "Target", timeoutMs = 5_000L),
+                WorkflowStep.Tap(x = 10.0, y = 20.0),
+            ),
+            stopOnError = false,
+        )
+        advanceUntilIdle()
+        val protStatus = protectedRunner.getStatus(wfProt)!!
+        assertEquals(WorkflowRunner.STATUS_FAILED, protStatus.status)
+        assertEquals(BridgeErrorCodes.PROTECTED_PACKAGE, protStatus.errorCode)
+        assertEquals(1, protectedPollCount)
+        assertEquals(listOf("getUiTree"), protectedEnv.calledMethods)
+
+        // Case 2: emergency lock engages before second poll
+        val lockedEnv = FakePhoneEnvironment(visiblePackages = listOf("com.example.music"))
+        var lockedPollCount = 0
+        lockedEnv.onGetUiTree = {
+            lockedPollCount++
+            lockStore.triggerEmergencyLock()
+            emptyList()
+        }
+        val lockedExec = EnvironmentWorkflowStepExecutor(
+            env = lockedEnv,
+            lockStore = lockStore,
+            safetyPolicy = policy,
+            clockMs = { testScheduler.currentTime },
+            delayFn = { delay(it) },
+            pollIntervalMs = 200L,
+        )
+        val lockedRunner = WorkflowRunner(lockStore, policy, lockedExec, backgroundScope)
+        val wfLock = lockedRunner.startWorkflow(
+            steps = listOf(
+                WorkflowStep.WaitForText(text = "Target", timeoutMs = 5_000L),
+                WorkflowStep.Tap(x = 10.0, y = 20.0),
+            ),
+            stopOnError = false,
+        )
+        advanceUntilIdle()
+        val lockStatus = lockedRunner.getStatus(wfLock)!!
+        assertEquals(WorkflowRunner.STATUS_LOCKED, lockStatus.status)
+        assertEquals(BridgeErrorCodes.LOCKED_BY_USER, lockStatus.errorCode)
+        assertEquals(1, lockedPollCount)
+        assertEquals(listOf("getUiTree"), lockedEnv.calledMethods)
+    }
+
+    @Test
     fun websocketBackoffFollowsExponentialScheduleCappedAt30Seconds() {
+        assertEquals("MuseBridgeStopPill", FloatingStopOverlay.WINDOW_TITLE)
         assertEquals(1_000L, GatewayWebSocketClient.computeBackoffMs(0))
         assertEquals(2_000L, GatewayWebSocketClient.computeBackoffMs(1))
         assertEquals(4_000L, GatewayWebSocketClient.computeBackoffMs(2))

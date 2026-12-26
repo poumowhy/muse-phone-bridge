@@ -139,10 +139,16 @@ class WorkflowRunner(
         val job = scope.launch {
             executeWorkflow(record, copiedSteps, stopOnError, effectiveTimeoutMs)
         }
-        synchronized(stateLock) {
+        val shouldCancel = synchronized(stateLock) {
             if (record.completion.isActive) {
                 record.job = job
+                false
+            } else {
+                true
             }
+        }
+        if (shouldCancel) {
+            job.cancel()
         }
         return workflowId
     }
@@ -207,6 +213,10 @@ class WorkflowRunner(
         try {
             withTimeout(totalTimeoutMs) {
                 for ((index, step) in steps.withIndex()) {
+                    if (!record.completion.isActive) {
+                        haltedEarly = true
+                        break
+                    }
                     val halt = checkPreStepGuards(step)
                     if (halt != null) {
                         val (terminalStatus, code, message) = halt
@@ -246,6 +256,39 @@ class WorkflowRunner(
                     updateRunningRecord(record, results)
 
                     if (!stepOutcome.ok) {
+                        if (stepResult.errorCode == BridgeErrorCodes.LOCKED_BY_USER) {
+                            finishRecord(
+                                record = record,
+                                status = STATUS_LOCKED,
+                                results = results,
+                                errorCode = BridgeErrorCodes.LOCKED_BY_USER,
+                                errorMessage = stepResult.message ?: "Emergency lock is active. Workflow halted.",
+                            )
+                            haltedEarly = true
+                            break
+                        }
+                        if (stepResult.errorCode == BridgeErrorCodes.ABORTED_BY_USER) {
+                            finishRecord(
+                                record = record,
+                                status = STATUS_ABORTED,
+                                results = results,
+                                errorCode = BridgeErrorCodes.ABORTED_BY_USER,
+                                errorMessage = stepResult.message ?: "Workflow aborted by user.",
+                            )
+                            haltedEarly = true
+                            break
+                        }
+                        if (stepResult.errorCode == BridgeErrorCodes.PROTECTED_PACKAGE) {
+                            finishRecord(
+                                record = record,
+                                status = STATUS_FAILED,
+                                results = results,
+                                errorCode = BridgeErrorCodes.PROTECTED_PACKAGE,
+                                errorMessage = stepResult.message ?: "Protected package visible. Workflow halted.",
+                            )
+                            haltedEarly = true
+                            break
+                        }
                         if (firstFailure == null) {
                             firstFailure = stepResult
                         }

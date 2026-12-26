@@ -9,6 +9,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import com.musebridge.agent.protocol.PressKeys
+import com.musebridge.agent.service.FloatingStopOverlay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,7 +80,12 @@ class MuseAccessibilityService : AccessibilityService() {
         val packages = LinkedHashSet<String>()
         for (window in windowList) {
             try {
-                if (window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                val windowType = try {
+                    window.type
+                } catch (ignored: RuntimeException) {
+                    continue
+                }
+                if (windowType == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
                     continue
                 }
                 val root = try {
@@ -88,12 +94,27 @@ class MuseAccessibilityService : AccessibilityService() {
                     null
                 } ?: continue
                 try {
-                    val pkg = root.packageName?.toString()?.trim()
+                    val pkg = try {
+                        root.packageName?.toString()?.trim()
+                    } catch (ignored: RuntimeException) {
+                        null
+                    }
                     if (pkg.isNullOrEmpty()) {
                         continue
                     }
-                    if (window.type == AccessibilityWindowInfo.TYPE_SYSTEM && pkg == SYSTEM_UI_PACKAGE) {
+                    if (windowType == AccessibilityWindowInfo.TYPE_SYSTEM && pkg == SYSTEM_UI_PACKAGE) {
                         continue
+                    }
+                    // Exclude only our own floating stop pill overlay; MainActivity stays protected.
+                    if (windowType == AccessibilityWindowInfo.TYPE_SYSTEM && pkg == packageName) {
+                        val windowTitle = try {
+                            window.title?.toString()
+                        } catch (ignored: RuntimeException) {
+                            null
+                        }
+                        if (windowTitle == FloatingStopOverlay.WINDOW_TITLE) {
+                            continue
+                        }
                     }
                     packages.add(pkg)
                 } finally {

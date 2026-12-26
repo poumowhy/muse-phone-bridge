@@ -41,12 +41,18 @@ class MuseBridgeAppContainer private constructor(context: Context) {
     val phoneEnvironment: AndroidPhoneEnvironment = AndroidPhoneEnvironment(
         context = appContext,
         deviceId = deviceId,
+        lockStore = lockStore,
+        safetyPolicy = safetyPolicy,
     )
 
     val workflowRunner: WorkflowRunner = WorkflowRunner(
         lockStore = lockStore,
         safetyPolicy = safetyPolicy,
-        executor = EnvironmentWorkflowStepExecutor(phoneEnvironment),
+        executor = EnvironmentWorkflowStepExecutor(
+            env = phoneEnvironment,
+            lockStore = lockStore,
+            safetyPolicy = safetyPolicy,
+        ),
     )
 
     val rpcDispatcher: RpcDispatcher = RpcDispatcher(
