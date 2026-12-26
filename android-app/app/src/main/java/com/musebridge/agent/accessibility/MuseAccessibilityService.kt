@@ -2,6 +2,9 @@ package com.musebridge.agent.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.util.DisplayMetrics
+import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
@@ -112,12 +115,49 @@ class MuseAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Returns the current window metrics size as `(width, height)` in physical pixels.
+     * Returns the default display size as `(width, height)` in physical pixels.
+     *
+     * Creates a visual window context via [DisplayManager] (API 30+) rather than accessing
+     * `WindowManager.currentWindowMetrics` directly on a non-visual [AccessibilityService]
+     * context, falling back to `Display.getRealMetrics` and `resources.displayMetrics`.
      */
     fun screenSize(): Pair<Int, Int> {
-        val windowManager = getSystemService(WindowManager::class.java) ?: return 0 to 0
-        val bounds = windowManager.currentWindowMetrics.bounds
-        return bounds.width().coerceAtLeast(0) to bounds.height().coerceAtLeast(0)
+        val display = try {
+            getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+        } catch (ignored: RuntimeException) {
+            null
+        }
+
+        if (display != null) {
+            try {
+                val windowContext = createDisplayContext(display).createWindowContext(
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    null,
+                )
+                val bounds = windowContext.getSystemService(WindowManager::class.java)
+                    ?.currentWindowMetrics
+                    ?.bounds
+                if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                    return bounds.width() to bounds.height()
+                }
+            } catch (ignored: RuntimeException) {
+                // Fall back to Display.getRealMetrics on OEM or early-lifecycle failures.
+            }
+
+            try {
+                val metrics = DisplayMetrics()
+                @Suppress("DEPRECATION")
+                display.getRealMetrics(metrics)
+                if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+                    return metrics.widthPixels to metrics.heightPixels
+                }
+            } catch (ignored: RuntimeException) {
+                // Fall back to resources.displayMetrics below.
+            }
+        }
+
+        val fallback = resources.displayMetrics
+        return fallback.widthPixels.coerceAtLeast(0) to fallback.heightPixels.coerceAtLeast(0)
     }
 
     /**

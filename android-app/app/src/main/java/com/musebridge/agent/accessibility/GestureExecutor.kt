@@ -146,10 +146,23 @@ object GestureExecutor {
 
         try {
             val rect = Rect()
-            target.node.getBoundsInScreen(rect)
+            val gotBounds = try {
+                target.node.getBoundsInScreen(rect)
+                rect.right > rect.left && rect.bottom > rect.top
+            } catch (ignored: RuntimeException) {
+                false
+            }
+            if (!gotBounds) {
+                return TapElementResult(clicked = false, method = "not_found", bounds = null)
+            }
             val bounds = listOf(rect.left, rect.top, rect.right, rect.bottom)
 
-            if (target.node.isClickable && performActionSafe(target.node, AccessibilityNodeInfo.ACTION_CLICK)) {
+            val isClickable = try {
+                target.node.isClickable
+            } catch (ignored: RuntimeException) {
+                false
+            }
+            if (isClickable && performActionSafe(target.node, AccessibilityNodeInfo.ACTION_CLICK)) {
                 return TapElementResult(clicked = true, method = "action_click", bounds = bounds)
             }
 
@@ -261,7 +274,12 @@ object GestureExecutor {
                 }
                 current = parent
                 currentIsTemp = true
-                if (parent.isClickable && performActionSafe(parent, AccessibilityNodeInfo.ACTION_CLICK)) {
+                val parentClickable = try {
+                    parent.isClickable
+                } catch (ignored: RuntimeException) {
+                    false
+                }
+                if (parentClickable && performActionSafe(parent, AccessibilityNodeInfo.ACTION_CLICK)) {
                     return true
                 }
                 depth++
@@ -337,23 +355,26 @@ object GestureExecutor {
             } catch (ignored: RuntimeException) {
                 null
             } ?: continue
-            val found = dfsFindMatch(
-                node = child,
-                isRoot = false,
-                targetText = targetText,
-                targetDesc = targetDesc,
-                targetResId = targetResId,
-                targetIndex = targetIndex,
-                exactOnly = exactOnly,
-                counter = counter,
-            )
-            if (found != null) {
-                if (found.node !== child) {
+            var found: OwnedNode? = null
+            try {
+                found = dfsFindMatch(
+                    node = child,
+                    isRoot = false,
+                    targetText = targetText,
+                    targetDesc = targetDesc,
+                    targetResId = targetResId,
+                    targetIndex = targetIndex,
+                    exactOnly = exactOnly,
+                    counter = counter,
+                )
+                if (found != null) {
+                    return found
+                }
+            } finally {
+                if (found == null || found.node !== child) {
                     safeRecycle(child)
                 }
-                return found
             }
-            safeRecycle(child)
         }
         return null
     }
@@ -364,29 +385,30 @@ object GestureExecutor {
         targetDesc: String?,
         targetResId: String?,
         exactOnly: Boolean,
-    ): Boolean {
+    ): Boolean = try {
+        var matched = true
         if (targetText != null) {
-            val nodeText = node.text?.toString() ?: return false
-            val ok = if (exactOnly) {
+            val nodeText = node.text?.toString()
+            matched = nodeText != null && if (exactOnly) {
                 nodeText.equals(targetText, ignoreCase = true)
             } else {
                 nodeText.contains(targetText, ignoreCase = true)
             }
-            if (!ok) return false
         }
-        if (targetDesc != null) {
-            val nodeDesc = node.contentDescription?.toString() ?: return false
-            val ok = if (exactOnly) {
+        if (matched && targetDesc != null) {
+            val nodeDesc = node.contentDescription?.toString()
+            matched = nodeDesc != null && if (exactOnly) {
                 nodeDesc.equals(targetDesc, ignoreCase = true)
             } else {
                 nodeDesc.contains(targetDesc, ignoreCase = true)
             }
-            if (!ok) return false
         }
-        if (targetResId != null && node.viewIdResourceName != targetResId) {
-            return false
+        if (matched && targetResId != null) {
+            matched = node.viewIdResourceName == targetResId
         }
-        return true
+        matched
+    } catch (ignored: RuntimeException) {
+        false
     }
 
     private fun findFocusedEditableNode(root: AccessibilityNodeInfo): OwnedNode? {
@@ -429,7 +451,12 @@ object GestureExecutor {
             return null
         }
 
-        if (node.isEditable && (targetResId == null || node.viewIdResourceName == targetResId)) {
+        val isEditableMatch = try {
+            node.isEditable && (targetResId == null || node.viewIdResourceName == targetResId)
+        } catch (ignored: RuntimeException) {
+            return null
+        }
+        if (isEditableMatch) {
             return OwnedNode(node = node, recycle = !isRoot)
         }
 
@@ -444,14 +471,17 @@ object GestureExecutor {
             } catch (ignored: RuntimeException) {
                 null
             } ?: continue
-            val found = dfsFindEditable(child, isRoot = false, targetResId = targetResId)
-            if (found != null) {
-                if (found.node !== child) {
+            var found: OwnedNode? = null
+            try {
+                found = dfsFindEditable(child, isRoot = false, targetResId = targetResId)
+                if (found != null) {
+                    return found
+                }
+            } finally {
+                if (found == null || found.node !== child) {
                     safeRecycle(child)
                 }
-                return found
             }
-            safeRecycle(child)
         }
         return null
     }

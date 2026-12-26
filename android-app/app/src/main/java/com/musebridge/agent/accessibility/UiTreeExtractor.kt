@@ -141,6 +141,25 @@ object UiTreeExtractor {
             return null
         }
 
+        val text: String?
+        val desc: String?
+        val resourceId: String?
+        val className: String?
+        val clickable: Boolean
+        val editable: Boolean
+        val scrollable: Boolean
+        try {
+            text = node.text?.toString()
+            desc = node.contentDescription?.toString()
+            resourceId = node.viewIdResourceName
+            className = node.className?.toString()
+            clickable = node.isClickable
+            editable = node.isEditable
+            scrollable = node.isScrollable
+        } catch (ignored: RuntimeException) {
+            return null
+        }
+
         val children = if (visible && depth < maxDepth) {
             val childCount = try {
                 node.childCount
@@ -166,14 +185,14 @@ object UiTreeExtractor {
         }
 
         return RawUiNode(
-            text = node.text?.toString(),
-            desc = node.contentDescription?.toString(),
-            resourceId = node.viewIdResourceName,
-            className = node.className?.toString(),
+            text = text,
+            desc = desc,
+            resourceId = resourceId,
+            className = className,
             bounds = listOf(rect.left, rect.top, rect.right, rect.bottom),
-            clickable = node.isClickable,
-            editable = node.isEditable,
-            scrollable = node.isScrollable,
+            clickable = clickable,
+            editable = editable,
+            scrollable = scrollable,
             visibleToUser = visible,
             children = children,
         )
