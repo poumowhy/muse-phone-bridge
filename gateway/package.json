@@ -7,9 +7,9 @@
   "scripts": {
     "build": "tsc",
     "test": "tsx --test tests/*.test.ts",
-    "start": "node dist/index.js",
+    "start": "node --env-file-if-exists=.env dist/index.js",
     "dev": "tsx watch src/index.ts",
-    "pair": "tsx src/cli/pair.ts"
+    "pair": "tsx --env-file-if-exists=.env src/cli/pair.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
