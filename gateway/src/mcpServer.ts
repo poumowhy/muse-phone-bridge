@@ -21,6 +21,7 @@ import {
 } from './protocol.js';
 
 export const DEFAULT_SESSION_TTL_MS = 30 * 60 * 1000;
+const MAX_SCREENSHOT_BASE64_BYTES = 240 * 1024;
 const LATEST_SCREENSHOT_URI = 'musebridge://screenshots/latest';
 
 export interface CachedScreenshot {
@@ -228,8 +229,8 @@ export function createPhoneMcpServer(
       inputSchema: LaunchAppInputSchema,
     },
     async (args) => {
-      const packageName = args.packageName?.trim();
-      const appName = args.appName?.trim();
+      const packageName = args.packageName?.trim() || undefined;
+      const appName = args.appName?.trim() || undefined;
       if (!packageName && !appName) {
         return formatToolError(
           new BridgeRpcError('INVALID_PARAMS', 'At least one of packageName or appName is required'),
@@ -271,6 +272,14 @@ export function createPhoneMcpServer(
         if (!raw || typeof raw !== 'object' || typeof raw.data !== 'string' || !raw.data) {
           return formatToolError(
             new BridgeRpcError('INTERNAL', 'Device returned an invalid screenshot payload'),
+          );
+        }
+        if (Buffer.byteLength(raw.data, 'utf8') > MAX_SCREENSHOT_BASE64_BYTES) {
+          return formatToolError(
+            new BridgeRpcError(
+              'INTERNAL',
+              `Screenshot payload exceeds ${MAX_SCREENSHOT_BASE64_BYTES} bytes base64 limit`,
+            ),
           );
         }
 
@@ -326,9 +335,9 @@ export function createPhoneMcpServer(
       inputSchema: TapElementInputSchema,
     },
     async (args) => {
-      const text = args.text?.trim();
-      const desc = args.desc?.trim();
-      const resourceId = args.resourceId?.trim();
+      const text = args.text?.trim() || undefined;
+      const desc = args.desc?.trim() || undefined;
+      const resourceId = args.resourceId?.trim() || undefined;
       if (!text && !desc && !resourceId) {
         return formatToolError(
           new BridgeRpcError(
@@ -392,9 +401,16 @@ export function createPhoneMcpServer(
       inputSchema: StartWorkflowInputSchema,
     },
     async (args) => {
+      const normalizedSteps = [];
       for (let i = 0; i < args.steps.length; i++) {
         const step = args.steps[i];
-        if (step.action === 'launch_app' && !step.packageName?.trim() && !step.appName?.trim()) {
+        if (step.action !== 'launch_app') {
+          normalizedSteps.push(step);
+          continue;
+        }
+        const packageName = step.packageName?.trim() || undefined;
+        const appName = step.appName?.trim() || undefined;
+        if (!packageName && !appName) {
           return formatToolError(
             new BridgeRpcError(
               'INVALID_PARAMS',
@@ -402,13 +418,18 @@ export function createPhoneMcpServer(
             ),
           );
         }
+        normalizedSteps.push({
+          action: 'launch_app' as const,
+          ...(packageName ? { packageName } : {}),
+          ...(appName ? { appName } : {}),
+        });
       }
       return runDeviceTool(
         hub,
         args.deviceId,
         'start_workflow',
         {
-          steps: args.steps,
+          steps: normalizedSteps,
           stopOnError: args.stopOnError,
           waitMs: args.waitMs,
         },

@@ -394,6 +394,7 @@ test('enforces tool validation guards, caches screenshot resource, formats Bridg
     releaseTap = resolve;
   });
   const seenRequests: RpcRequest[] = [];
+  let nextScreenshotData = 'ZmFrZS1qcGVn';
 
   phone.on('message', (data) => {
     const req = JSON.parse(data.toString('utf8')) as RpcRequest;
@@ -405,7 +406,7 @@ test('enforces tool validation guards, caches screenshot resource, formats Bridg
           ok: true,
           result: {
             mimeType: 'image/jpeg',
-            data: 'ZmFrZS1qcGVn',
+            data: nextScreenshotData,
             screenWidth: 1080,
             screenHeight: 2400,
             imageWidth: 720,
@@ -413,6 +414,16 @@ test('enforces tool validation guards, caches screenshot resource, formats Bridg
             scaleX: 1.5,
             scaleY: 1.5,
           },
+        }),
+      );
+      return;
+    }
+    if (req.method === 'launch_app' || req.method === 'tap_element' || req.method === 'start_workflow') {
+      phone.send(
+        JSON.stringify({
+          id: req.id,
+          ok: true,
+          result: { ok: true, method: req.method, params: req.params },
         }),
       );
       return;
@@ -505,14 +516,46 @@ test('enforces tool validation guards, caches screenshot resource, formats Bridg
     const emptyContents = (emptyReadBody.result as { contents: Array<{ text?: string }> }).contents;
     assert.ok(emptyContents[0]?.text?.toLowerCase().includes('no screenshot'));
 
-    // Validation guards
+    // Validation guards (empty and whitespace-only targets)
     const launchEmpty = await callTool(12, 'phone_launch_app', {});
     assert.equal(launchEmpty.isError, true);
     assert.ok(launchEmpty.content[0]?.text?.includes('INVALID_PARAMS'));
 
+    const launchBlank = await callTool(21, 'phone_launch_app', {
+      packageName: '   ',
+      appName: '\t ',
+    });
+    assert.equal(launchBlank.isError, true);
+    assert.ok(launchBlank.content[0]?.text?.includes('INVALID_PARAMS'));
+
+    const launchNormalized = await callTool(22, 'phone_launch_app', {
+      packageName: '   ',
+      appName: '  Settings  ',
+    });
+    assert.ok(!launchNormalized.isError);
+    const launchReq = seenRequests.find((r) => r.method === 'launch_app');
+    assert.deepEqual(launchReq?.params, { appName: 'Settings' });
+
     const tapElementEmpty = await callTool(13, 'phone_tap_element', {});
     assert.equal(tapElementEmpty.isError, true);
     assert.ok(tapElementEmpty.content[0]?.text?.includes('INVALID_PARAMS'));
+
+    const tapElementBlank = await callTool(23, 'phone_tap_element', {
+      text: '  ',
+      desc: '\n',
+      resourceId: '   ',
+    });
+    assert.equal(tapElementBlank.isError, true);
+    assert.ok(tapElementBlank.content[0]?.text?.includes('INVALID_PARAMS'));
+
+    const tapElementNormalized = await callTool(24, 'phone_tap_element', {
+      text: '   ',
+      desc: '  Send  ',
+      resourceId: ' ',
+    });
+    assert.ok(!tapElementNormalized.isError);
+    const tapElementReq = seenRequests.find((r) => r.method === 'tap_element');
+    assert.deepEqual(tapElementReq?.params, { desc: 'Send', index: 0 });
 
     const badWorkflow = await callTool(14, 'phone_start_workflow', {
       steps: [{ action: 'launch_app' }],
@@ -520,7 +563,44 @@ test('enforces tool validation guards, caches screenshot resource, formats Bridg
     assert.equal(badWorkflow.isError, true);
     assert.ok(badWorkflow.content[0]?.text?.includes('INVALID_PARAMS'));
 
-    // Screenshot tool returns image + dimension metadata and updates latest resource
+    const blankWorkflow = await callTool(25, 'phone_start_workflow', {
+      steps: [{ action: 'launch_app', packageName: '   ', appName: '  ' }],
+    });
+    assert.equal(blankWorkflow.isError, true);
+    assert.ok(blankWorkflow.content[0]?.text?.includes('INVALID_PARAMS'));
+
+    const normalizedWorkflow = await callTool(26, 'phone_start_workflow', {
+      steps: [{ action: 'launch_app', packageName: '   ', appName: '  Settings  ' }],
+    });
+    assert.ok(!normalizedWorkflow.isError);
+    const wfReq = seenRequests.find((r) => r.method === 'start_workflow');
+    assert.deepEqual(wfReq?.params.steps, [{ action: 'launch_app', appName: 'Settings' }]);
+
+    // Oversized screenshot (> 240 * 1024 bytes base64) is rejected and not cached
+    nextScreenshotData = 'A'.repeat(240 * 1024 + 1);
+    const oversizedShot = await callTool(27, 'phone_screenshot', {});
+    assert.equal(oversizedShot.isError, true);
+    assert.ok(oversizedShot.content[0]?.text?.includes('INTERNAL'));
+
+    const stillEmptyReadRes = await fetch(`${gw.baseUrl}/mcp`, {
+      method: 'POST',
+      headers: mcpHeaders({ 'Mcp-Session-Id': sessionId }),
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 28,
+        method: 'resources/read',
+        params: { uri: 'musebridge://screenshots/latest' },
+      }),
+    });
+    assert.equal(stillEmptyReadRes.status, 200);
+    const stillEmptyReadBody = await parseJsonRpcResponse(stillEmptyReadRes);
+    const stillEmptyContents = (
+      stillEmptyReadBody.result as { contents: Array<{ text?: string }> }
+    ).contents;
+    assert.ok(stillEmptyContents[0]?.text?.toLowerCase().includes('no screenshot'));
+
+    // Valid screenshot returns image + dimension metadata and updates latest resource
+    nextScreenshotData = 'ZmFrZS1qcGVn';
     const shotRes = await callTool(15, 'phone_screenshot', {});
     assert.ok(!shotRes.isError);
     const shotReq = seenRequests.find((r) => r.method === 'screenshot');
