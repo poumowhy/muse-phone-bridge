@@ -727,4 +727,36 @@ class WorkflowAndDispatcherTest {
         assertEquals(30_000L, GatewayWebSocketClient.computeBackoffMs(10))
         assertEquals(1_000L, GatewayWebSocketClient.computeBackoffMs(-3))
     }
+
+    @Test
+    fun sanitizeHeaderValueStripsNonAsciiAndControlCharsWithFallback() {
+        assertEquals(
+            "15 Pro",
+            GatewayWebSocketClient.sanitizeHeaderValue("小米 15 Pro", "Android Device"),
+        )
+        assertEquals(
+            "Android Device",
+            GatewayWebSocketClient.sanitizeHeaderValue("小米手机", "Android Device"),
+        )
+        assertEquals(
+            "Pixel 9 Pro",
+            GatewayWebSocketClient.sanitizeHeaderValue("Pixel\r\n9\tPro\u0000\u007F", "Android Device"),
+        )
+        assertEquals(
+            "Pixel 9",
+            GatewayWebSocketClient.sanitizeHeaderValue("  Pixel   9  ", "Android Device"),
+        )
+        assertEquals(
+            "Android Device",
+            GatewayWebSocketClient.sanitizeHeaderValue("", "Android Device"),
+        )
+        assertEquals(
+            "Android Device",
+            GatewayWebSocketClient.sanitizeHeaderValue("   \r\n\t\u0000  ", "Android Device"),
+        )
+        assertEquals(
+            "android-01",
+            GatewayWebSocketClient.sanitizeHeaderValue("android-01", "android-device"),
+        )
+    }
 }

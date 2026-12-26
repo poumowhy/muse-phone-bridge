@@ -85,4 +85,4 @@ npm run pair -- --url https://random-words-here.trycloudflare.com --json
 2. 选择 **Streamable HTTP** 传输方式，填入命令行输出的 **URL**（例如 `https://random-words-here.trycloudflare.com/mcp`）。
 3. 认证方式选择 **Bearer Token**，将 `gateway/.env` 中的 `MCP_AUTH_TOKEN` **仅填入 Meta Muse 的 Secure Credentials（安全凭据）输入框**。
    > **安全提醒**：切勿将 `MCP_AUTH_TOKEN` 或 `DEVICE_AUTH_TOKEN` 直接粘贴进与 AI 的聊天对话文本中。
-4. 确认手机端 MuseBridge App 已开启无障碍服务并显示 **Connected**，随后即可在 Muse 中执行诸如“查看当前通知”、“打开系统设置”等安全自动化操作。
+4. 确认手机端 MuseBridge App 已开启无障碍服务并显示 **Connected**，随后即可在 Muse 中执行诸如“查看当前通知”、“打开时钟应用”等安全自动化操作。（注意：系统设置 `com.android.settings` 默认处于受保护列表中并会返回 `PROTECTED_PACKAGE`，如需操作需先在 App 的“受保护应用”标签页中取消勾选。）

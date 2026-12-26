@@ -457,7 +457,8 @@ export function createPhoneMcpServer(
   server.registerTool(
     'phone_abort',
     {
-      description: 'Immediately abort any running workflow on the device (bypasses action lock).',
+      description:
+        'Immediately abort any running workflow on the device and trigger the persistent LOCKED_BY_USER emergency lock, which blocks all remote actions until manually unlocked locally on the phone (bypasses action lock).',
       inputSchema: DeviceTargetInputSchema,
     },
     async (args) => runDeviceTool(hub, args.deviceId, 'abort', {}, { serialize: false }),

@@ -110,6 +110,12 @@ class PairingAndAppStateTest {
             """{"wsUrl":"wss:///ws/device","deviceId":"d1","deviceToken":"$secret"}""",
             """{"wsUrl":"wss://bad host/ws/device","deviceId":"d1","deviceToken":"$secret"}""",
             """{"wsUrl":"wss://ok.example/ws/device","deviceId":"   ","deviceToken":"$secret"}""",
+            """{"wsUrl":"wss://ok.example/ws/device","deviceId":"phone 01","deviceToken":"$secret"}""",
+            """{"wsUrl":"wss://ok.example/ws/device","deviceId":"phone\t01","deviceToken":"$secret"}""",
+            """{"wsUrl":"wss://ok.example/ws/device","deviceId":"phone\n01","deviceToken":"$secret"}""",
+            """{"wsUrl":"wss://ok.example/ws/device","deviceId":"phone\u000001","deviceToken":"$secret"}""",
+            """{"wsUrl":"wss://ok.example/ws/device","deviceId":"phone\u007F01","deviceToken":"$secret"}""",
+            """{"wsUrl":"wss://ok.example/ws/device","deviceId":"小米手机01","deviceToken":"$secret"}""",
             """{"wsUrl":"wss://ok.example/ws/device","deviceId":"d1","deviceToken":""}""",
             """{"wsUrl":"wss://ok.example/ws/device","deviceId":123,"deviceToken":"$secret"}""",
         )

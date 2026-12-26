@@ -165,8 +165,14 @@ class GatewayWebSocketClient(
             Request.Builder()
                 .url(endpoint.wsUrl)
                 .header("Authorization", "Bearer ${endpoint.deviceToken}")
-                .header("X-Device-Id", endpoint.deviceId)
-                .header("X-Device-Name", deviceModelProvider())
+                .header(
+                    "X-Device-Id",
+                    sanitizeHeaderValue(endpoint.deviceId, DEFAULT_DEVICE_ID_HEADER),
+                )
+                .header(
+                    "X-Device-Name",
+                    sanitizeHeaderValue(deviceModelProvider(), DEFAULT_DEVICE_NAME_HEADER),
+                )
                 .build()
         } catch (err: IllegalArgumentException) {
             synchronized(lock) {
@@ -320,6 +326,39 @@ class GatewayWebSocketClient(
         private const val HEARTBEAT_INTERVAL_SEC = 25L
         private const val CONNECT_TIMEOUT_SEC = 15L
         private const val CLOSE_NORMAL = 1000
+        private const val DEFAULT_DEVICE_ID_HEADER = "android-device"
+        private const val DEFAULT_DEVICE_NAME_HEADER = "Android Device"
+
+        /**
+         * Sanitizes an HTTP header value to printable ASCII (`0x20..0x7E`) so OkHttp never throws
+         * on non-ASCII device names or control characters.
+         *
+         * Collapses whitespace runs (including `\r`, `\n`, `\t`), strips other characters outside
+         * `0x20..0x7E`, trims the result, and returns [fallback] if blank.
+         */
+        fun sanitizeHeaderValue(raw: String, fallback: String): String {
+            val builder = StringBuilder(raw.length)
+            var pendingSpace = false
+            for (ch in raw) {
+                when {
+                    ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' -> {
+                        if (builder.isNotEmpty()) {
+                            pendingSpace = true
+                        }
+                    }
+                    ch.code in 0x21..0x7E -> {
+                        if (pendingSpace) {
+                            builder.append(' ')
+                            pendingSpace = false
+                        }
+                        builder.append(ch)
+                    }
+                    // Strip control characters and non-ASCII characters.
+                }
+            }
+            val cleaned = builder.toString()
+            return if (cleaned.isNotEmpty()) cleaned else fallback
+        }
 
         fun computeBackoffMs(attempt: Int): Long {
             val safeAttempt = attempt.coerceAtLeast(0).coerceAtMost(5)

@@ -695,3 +695,18 @@ test('loadConfigFromEnv reads defaults, stateless flag, and rejects missing toke
     process.env = saved;
   }
 });
+
+test('loadConfigFromEnv rejects identical MCP_AUTH_TOKEN and DEVICE_AUTH_TOKEN', () => {
+  const saved = { ...process.env };
+  try {
+    process.env.MCP_AUTH_TOKEN = 'shared-secret-token-value';
+    process.env.DEVICE_AUTH_TOKEN = 'shared-secret-token-value';
+    assert.throws(() => loadConfigFromEnv(), /must be distinct/i);
+
+    process.env.MCP_AUTH_TOKEN = '  shared-secret-token-value  ';
+    process.env.DEVICE_AUTH_TOKEN = 'shared-secret-token-value';
+    assert.throws(() => loadConfigFromEnv(), /must be distinct/i);
+  } finally {
+    process.env = saved;
+  }
+});

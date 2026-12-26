@@ -63,14 +63,15 @@ class MuseAccessibilityService : AccessibilityService() {
      * Returns distinct package names across all currently visible interactive windows,
      * excluding input methods (`TYPE_INPUT_METHOD`) and `com.android.systemui` system windows.
      *
-     * Falls back to `rootInActiveWindow?.packageName` only when [getWindows] returns empty.
+     * Falls back to `rootInActiveWindow?.packageName` only when [getWindows] succeeds with an empty
+     * list. Fails closed with an empty list if accessing [getWindows] throws [RuntimeException].
      */
     @Suppress("DEPRECATION")
     fun visibleAppPackages(): List<String> {
         val windowList = try {
             windows
         } catch (ignored: RuntimeException) {
-            emptyList()
+            return emptyList()
         }
         if (windowList.isEmpty()) {
             val fallback = readActiveRootPackage()
@@ -205,6 +206,8 @@ class MuseAccessibilityService : AccessibilityService() {
         } ?: return null
         return try {
             root.packageName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (ignored: RuntimeException) {
+            null
         } finally {
             try {
                 root.recycle()

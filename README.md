@@ -22,7 +22,7 @@
    - All token comparisons use `crypto.timingSafeEqual`. Never enter tokens into AI chat prompts—enter `MCP_AUTH_TOKEN` only in Meta Muse's Secure Credentials input.
 2. **Latched Emergency Stop (`LOCKED_BY_USER`)**:
    - Triggered by the floating stop button, notification action, or `phone_abort`.
-   - Immediately aborts active gestures/workflows and persists a locked state on the phone. While locked, all control and screen-reading tools return `[LOCKED_BY_USER]`; only `phone_status` and `phone_list_devices` remain accessible.
+   - Immediately aborts active gestures/workflows and persists a locked state on the phone. While locked, all control and screen-reading tools return `[LOCKED_BY_USER]`; only `phone_status`, `phone_list_devices`, `phone_workflow_status`, and `phone_abort` remain accessible.
    - Unlocking is **strictly local** on the Android device; no remote MCP call can clear the lock.
 3. **Whole-Package Protected App Guard (`PROTECTED_PACKAGE`)**:
    - Inspects all visible interactive windows on screen before reading UI trees, taking screenshots, or dispatching gestures.
@@ -90,7 +90,9 @@ Because a local Windows workstation may not have the Android SDK installed, `.gi
 4. Try benign everyday automation tasks such as:
    - *"Check my latest notification shade and summarize unread messages."*
    - *"Open the Clock app and inspect the alarm list."*
-   - *"Open Settings and check whether Do Not Disturb is enabled."*
+   - *"Open the Calculator app and check the current display."*
+
+   > Note: System Settings (`com.android.settings`) is protected by default (`PROTECTED_PACKAGE`) unless you explicitly uncheck it in the app's **Safety / Protected Apps** tab.
 
 ---
 

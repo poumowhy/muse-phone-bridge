@@ -50,6 +50,7 @@ class BridgeForegroundService : Service() {
         startForegroundCompat(buildNotification())
 
         if (intent?.action == ACTION_DISCONNECT) {
+            container.workflowRunner.abortActive()
             container.webSocketClient.disconnect()
             overlay.hide()
             stopForeground(STOP_FOREGROUND_REMOVE)

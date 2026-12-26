@@ -162,7 +162,12 @@ function isMainModule(): boolean {
   if (!entry) {
     return false;
   }
-  return path.resolve(entry) === fileURLToPath(import.meta.url);
+  const resolvedEntry = path.resolve(entry);
+  const resolvedSelf = fileURLToPath(import.meta.url);
+  if (process.platform === 'win32') {
+    return resolvedEntry.toLowerCase() === resolvedSelf.toLowerCase();
+  }
+  return resolvedEntry === resolvedSelf;
 }
 
 if (isMainModule()) {

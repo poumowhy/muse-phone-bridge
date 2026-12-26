@@ -1412,6 +1412,7 @@ private fun disconnectFromGateway(
     try {
         context.startService(BridgeForegroundService.disconnectIntent(context))
     } catch (err: RuntimeException) {
+        container.workflowRunner.abortActive()
         container.webSocketClient.disconnect()
         onMessage("已断开连接")
     }

@@ -94,6 +94,11 @@ object PairingConfigParser {
             return PairingParseResult.Error(wsValidationError)
         }
 
+        val deviceIdValidationError = validateDeviceId(deviceId)
+        if (deviceIdValidationError != null) {
+            return PairingParseResult.Error(deviceIdValidationError)
+        }
+
         return PairingParseResult.Success(
             PairingConfig(
                 wsUrl = wsUrl,
@@ -118,6 +123,17 @@ object PairingConfigParser {
         }
         if (uri.host.isNullOrBlank()) {
             return "wsUrl 缺少有效的主机名"
+        }
+        return null
+    }
+
+    fun validateDeviceId(deviceId: String): String? {
+        val normalized = deviceId.trim()
+        if (normalized.isEmpty()) {
+            return "缺少有效的 deviceId 字段"
+        }
+        if (normalized.any { it.code < 0x21 || it.code > 0x7E }) {
+            return "deviceId 仅允许不包含空白的可打印 ASCII 字符 (0x21..0x7E)"
         }
         return null
     }
