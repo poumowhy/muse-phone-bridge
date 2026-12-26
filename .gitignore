@@ -1,0 +1,9 @@
+﻿.worktrees/
+.superpowers/
+node_modules/
+dist/
+.env
+android-app/.gradle/
+android-app/local.properties
+*.apk
+
