@@ -282,7 +282,7 @@ class WorkflowAndDispatcherTest {
 
     @Test
     fun workflowRunnerRejectsZeroAndOverTwentySteps() = runTest {
-        val (_, _, pair) = createFixture(backgroundScope)
+        val (_, _, pair) = createFixture(this)
         val runner = pair.first
 
         try {
@@ -312,7 +312,7 @@ class WorkflowAndDispatcherTest {
             StepExecutionResult(ok = true, message = "done")
         }
 
-        val (_, _, pair) = createFixture(backgroundScope, stepExecutor = stepExecutor)
+        val (_, _, pair) = createFixture(this, stepExecutor = stepExecutor)
         val runner = pair.first
 
         val workflowId = runner.startWorkflow(
@@ -355,7 +355,7 @@ class WorkflowAndDispatcherTest {
             lockStore = lockStore,
             safetyPolicy = policy,
             executor = stepExecutor,
-            scope = backgroundScope,
+            scope = this,
         )
 
         val workflowId = runner.startWorkflow(
@@ -384,7 +384,7 @@ class WorkflowAndDispatcherTest {
             releaseFirst.await()
             StepExecutionResult(ok = true)
         }
-        val (_, _, pair) = createFixture(backgroundScope, stepExecutor = stepExecutor)
+        val (_, _, pair) = createFixture(this, stepExecutor = stepExecutor)
         val runner = pair.first
 
         val workflowId = runner.startWorkflow(
@@ -402,7 +402,7 @@ class WorkflowAndDispatcherTest {
     @Test
     fun workflowRunnerFailsClosedWhenVisibleWindowsEmptyOrProtected() = runTest {
         val emptyExecutor = FakeStepExecutor(visiblePackages = emptyList())
-        val (_, _, emptyPair) = createFixture(backgroundScope, stepExecutor = emptyExecutor)
+        val (_, _, emptyPair) = createFixture(this, stepExecutor = emptyExecutor)
         val emptyWf = emptyPair.first.startWorkflow(listOf(WorkflowStep.Tap(x = 10.0, y = 20.0)))
         advanceUntilIdle()
         val emptyStatus = emptyPair.first.getStatus(emptyWf)!!
@@ -411,7 +411,7 @@ class WorkflowAndDispatcherTest {
         assertTrue(emptyExecutor.executedActions.isEmpty())
 
         val protectedExecutor = FakeStepExecutor(visiblePackages = listOf("com.example.music", "com.eg.android.AlipayGphone"))
-        val (_, _, protectedPair) = createFixture(backgroundScope, stepExecutor = protectedExecutor)
+        val (_, _, protectedPair) = createFixture(this, stepExecutor = protectedExecutor)
         val protectedWf = protectedPair.first.startWorkflow(listOf(WorkflowStep.Tap(x = 10.0, y = 20.0)))
         advanceUntilIdle()
         val protectedStatus = protectedPair.first.getStatus(protectedWf)!!
@@ -432,7 +432,7 @@ class WorkflowAndDispatcherTest {
         val audit = AuditLogStore(store)
         var stateChangedCalls = 0
         val stepExecutor = FakeStepExecutor(visiblePackages = listOf("com.example.music"))
-        val runner = WorkflowRunner(lockStore, policy, stepExecutor, backgroundScope)
+        val runner = WorkflowRunner(lockStore, policy, stepExecutor, this)
         val dispatcher = RpcDispatcher(
             env = env,
             lockStore = lockStore,
@@ -508,7 +508,7 @@ class WorkflowAndDispatcherTest {
     @Test
     fun rpcDispatcherFailsClosedOnEmptyOrProtectedWindowsWhileAllowingHomeAndBack() = runTest {
         val env = FakePhoneEnvironment(visiblePackages = emptyList())
-        val (_, _, pair) = createFixture(backgroundScope, env = env)
+        val (_, _, pair) = createFixture(this, env = env)
         val dispatcher = pair.second
 
         for (windows in listOf(emptyList(), listOf("com.example.music", "com.tencent.mm"))) {
@@ -544,7 +544,7 @@ class WorkflowAndDispatcherTest {
     @Test
     fun rpcDispatcherValidatesParamsAndMasksInputTextInAuditLog() = runTest {
         val env = FakePhoneEnvironment()
-        val (_, audit, pair) = createFixture(backgroundScope, env = env)
+        val (_, audit, pair) = createFixture(this, env = env)
         val dispatcher = pair.second
 
         val badTapElement = dispatcher.dispatch(RpcRequest("e1", "tap_element"))
@@ -605,7 +605,7 @@ class WorkflowAndDispatcherTest {
     @Test
     fun screenshotRejectsWhenLockedOrProtectedOrEmptyWindowAppearsDuringCapture() = runTest {
         val env = FakePhoneEnvironment()
-        val (lockStore, audit, pair) = createFixture(backgroundScope, env = env)
+        val (lockStore, audit, pair) = createFixture(this, env = env)
         val dispatcher = pair.second
 
         env.onCaptureScreenshot = {
@@ -668,7 +668,7 @@ class WorkflowAndDispatcherTest {
             delayFn = { delay(it) },
             pollIntervalMs = 200L,
         )
-        val protectedRunner = WorkflowRunner(lockStore, policy, protectedExec, backgroundScope)
+        val protectedRunner = WorkflowRunner(lockStore, policy, protectedExec, this)
         val wfProt = protectedRunner.startWorkflow(
             steps = listOf(
                 WorkflowStep.WaitForText(text = "Target", timeoutMs = 5_000L),
@@ -699,7 +699,7 @@ class WorkflowAndDispatcherTest {
             delayFn = { delay(it) },
             pollIntervalMs = 200L,
         )
-        val lockedRunner = WorkflowRunner(lockStore, policy, lockedExec, backgroundScope)
+        val lockedRunner = WorkflowRunner(lockStore, policy, lockedExec, this)
         val wfLock = lockedRunner.startWorkflow(
             steps = listOf(
                 WorkflowStep.WaitForText(text = "Target", timeoutMs = 5_000L),

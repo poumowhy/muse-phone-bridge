@@ -9,6 +9,7 @@ import com.musebridge.agent.accessibility.ScreenCapturer
 import com.musebridge.agent.accessibility.ScreenshotTooLargeException
 import com.musebridge.agent.accessibility.UiTreeExtractor
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
@@ -20,6 +21,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AccessibilityComponentsTest {
 
     private class FakeFrame(
