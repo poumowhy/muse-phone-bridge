@@ -1,0 +1,11 @@
+# Copy this file to `deploy/Caddyfile` and set GATEWAY_DOMAIN in your environment
+# or shell before running `docker compose up -d` inside `deploy/`.
+
+{$GATEWAY_DOMAIN} {
+    encode zstd gzip
+
+    reverse_proxy gateway:3000 {
+        # Disable buffering so Streamable HTTP SSE streams flush immediately.
+        flush_interval -1
+    }
+}
